@@ -1,0 +1,13 @@
+# COMPONENT CONTROL MATRIX — Phase 30
+
+| Component | Pin / Bus | Supported Controls | Mode Indicator | Hardware Status & Guardrails |
+|---|---|---|---|---|
+| **Cooling Fan** | UNO `COM6` `D7` (Active-HIGH `RELAY_ACTIVE_LOW = false` preserved) | Display `Turn ON` (`FAN_OFF`), Display `Turn OFF` (`FAN_ON`), `Auto` (`≥30°C / ≤28°C`), Safety Lock | `Automatic` / `Manual` | Display-only label swap via `getFanDisplayState()`. `OFFLINE`/`LOCKED` un-inverted. Raw cmd shown in Advanced. |
+| **Green LED** | ESP32 `GPIO18` | `ON`, `OFF`, `AUTO`, `BLINK`, `TEST` (3s restore) | `Automatic` / `Manual` / `Blink` / `Test (3s)` | Independent Boolean output. Suppressed only by real emergency. Requires Phase 30 flash on `COM4`. |
+| **Yellow LED / Room Light** | ESP32 `GPIO23` | `ON`, `OFF`, `AUTO` (PIR 30s), `BLINK`, `TEST` (3s restore) | `Automatic` / `Manual` / `Blink` / `Test (3s)` | Both Room Light & Yellow LED cards share one backend/firmware state. Manual `OFF` overrides PIR motion. |
+| **Red LED** | ESP32 `GPIO19` | `ON`, `OFF`, `AUTO`, `BLINK`, `TEST` (3s restore) | `Automatic` / `Manual` / `Blink` / `Test (3s)` / `Emergency Override` | Manual ON/BLINK/TEST never triggers emergency or Telegram. Real emergency forces blinking Red (blocks manual OFF). |
+| **Group LED Bar** | ESP32 `GPIO18/23/19` | `ALL ON`, `ALL OFF`, `RESTORE AUTO`, `TEST SEQUENCE` | Panel Badge (`AUTO PRIORITY` / `MIXED / MANUAL` / `EMERGENCY`) | Supports all 8 states (`000`–`111`). Never modifies Fan, Buzzer, or OLED. |
+| **Buzzer** | ESP32 `GPIO5` (`D5`) / Laptop Speaker (Sim) | `ON`, `OFF`, `Test Beep` (`beep1`), `Three Beeps` (`beep3`), `Four Beeps` (`beep4`), `Silence`, `AUTO` | `Automatic` / `Manual` / `Silenced` | Separated from disabled legacy `GPIO25` (`legacy_gpio25_verified=False`). 15s max manual timeout enforced. |
+| **OLED Display** | ESP32 I2C `0x3C` (`GPIO21`/`GPIO22`) | `Display ON`, `Display OFF`, `Previous Page`, `Next Page`, `Auto Rotation`, Pages `1..5` | `Automatic Rotation` / `Manual Page` | Manual page persists until Auto Rotation restored. Turning OLED OFF does not stop sensor collection. |
+| **Sensors** | `DHT22` (`GPIO4`), `PIR` (`GPIO27`), `MQ-135` (`GPIO32`), `MQ-2` (`GPIO35`) | `Refresh Reading`, `View History`, Diagnostics, Thresholds (`Fan ON > Fan OFF`, `Rel Alert %`, `PIR Timeout`) | Per-sensor Diagnostic Pill | Zero fabricated AQI/ppm values; software cannot power-cut physical sensors. |
+| **Operating Mode** | Host Controller (`state_seq` guarded) | `AUTOMATIC`, `MANUAL`, `MIXED` + `RESTORE ALL AUTOMATION` | Dynamic 6-component breakdown | Never resets manual components to AUTO unless user clicks `RESTORE ALL AUTOMATION` or per-component `AUTO`. |

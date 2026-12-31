@@ -1,0 +1,21 @@
+{
+  "name": "JARVIS AI — SmartRoom AI",
+  "short_name": "JARVIS Room",
+  "description": "Offline-first Smart Room Automation, Environmental Monitoring & JARVIS AI Dashboard",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/assets/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

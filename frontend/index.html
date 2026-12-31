@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <title>JARVIS AI — SmartRoom &amp; Personal Assistant</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="nova-boot-splash" class="boot-splash" aria-hidden="true">
+    <div class="boot-orb"></div>
+    <h2>JARVIS AI</h2>
+    <p>Starting your SmartRoom &amp; Voice Assistant...</p>
+  </div>
+
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+  </div>
+
+  <!-- Important System Alert / Mode Strip (concise, zero duplicate status clutter) -->
+  <div id="mode-banner" class="mode-banner simulation" role="status" aria-live="polite">
+    <span id="mode-banner-text">SIMULATION MODE ACTIVE — Displayed sensor readings are simulated.</span>
+    <div class="banner-pills">
+      <span id="esp32-pill" class="pill pill-warn">Sensors: Offline</span>
+      <span id="uno-pill" class="pill pill-warn">Fan Relay: Offline</span>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Simplified 5-Item Navigation -->
+    <aside class="sidebar glass" aria-label="Dashboard Navigation">
+      <div class="brand">
+        <div class="brand-orb"></div>
+        <div>
+          <h1>JARVIS AI</h1>
+          <p>SmartRoom &amp; Voice Assistant</p>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="nav-list">
+        <button type="button" class="nav-btn active" data-section="overview">Home</button>
+        <button type="button" class="nav-btn" data-section="controls">Room Controls</button>
+        <button type="button" class="nav-btn" data-section="environment">Environment</button>
+        <button type="button" class="nav-btn" data-section="voice">JARVIS</button>
+        <button type="button" class="nav-btn" data-section="more">More <span id="alert-badge" class="badge hidden">0</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="theme-toggle" class="btn btn-glass" type="button">Light / Dark</button>
+        <button id="auth-btn" class="btn btn-primary" type="button">Unlock Controls</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar glass">
+        <div>
+          <h2 id="page-title">Home</h2>
+          <p class="subtitle">
+            IST: <span id="ist-clock">--</span> •
+            Updated: <span id="last-update">--</span> •
+            Link: <span id="ws-status">Connecting...</span>
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <span id="jarvis-session-pill" class="pill pill-info">READY</span>
+          <div class="mode-switch">
+            <button id="btn-mode-sim" class="btn btn-sm active" type="button">Simulation</button>
+            <button id="btn-mode-hw" class="btn btn-sm" type="button">Hardware</button>
+          </div>
+          <span id="auto-pill" class="pill pill-ok">AUTO</span>
+        </div>
+      </header>
+
+      <!-- Emergency Warning Banner (visible only when emergency or hardware fault requires attention) -->
+      <div id="home-emergency-banner" class="card glass mt-12 hidden emergency-banner">
+        <div class="card-head">
+          <strong id="home-emergency-text" class="emergency-banner-text">Emergency alert active</strong>
+          <button id="home-ack-emergency-btn" class="btn btn-sm btn-danger" type="button">Acknowledge</button>
+        </div>
+      </div>
+
+      <!-- 1. HOME -->
+      <section id="sec-overview" class="panel active">
+        <article class="card glass hero-orb-card">
+          <div class="card-head">
+            <h3>JARVIS Assistant</h3>
+            <div class="status-row">
+              <span id="overview-mic-dot" class="mic-activity-dot" title="Microphone status"></span>
+              <span class="pill pill-info" id="assistant-single-status">READY</span>
+            </div>
+          </div>
+          <div class="orb-stage">
+            <div id="nova-orb" class="nova-orb nova-orb-hero ready" role="button" tabindex="0" aria-label="Talk to JARVIS">
+              <div class="orb-core"></div>
+              <div class="orb-ring"></div>
+              <div class="orb-ring-outer"></div>
+              <div class="orb-particles"></div>
+            </div>
+            <div class="orb-copy">
+              <p id="quick-task-progress" class="muted hidden"></p>
+              <p id="nova-last-reply">Ready, Sir. Click Talk to JARVIS or type a question below.</p>
+              <div class="btn-row mt-8">
+                <button class="btn state-btn is-auto btn-sm" id="quick-activate-btn" type="button">Talk to JARVIS</button>
+                <button class="btn btn-glass btn-sm voice-choice-btn" id="quick-voice-male" data-voice-gender="male" aria-pressed="true" type="button">Male ✓</button>
+                <button class="btn btn-glass btn-sm voice-choice-btn" id="quick-voice-female" data-voice-gender="female" aria-pressed="false" type="button">Female</button>
+                <button class="btn btn-glass btn-sm" id="quick-test-voice-btn" type="button">Test Voice</button>
+                <button class="btn btn-danger btn-sm hidden" id="enable-sound-btn" type="button">Enable Sound</button>
+                <button class="btn btn-danger btn-sm" id="quick-stop-btn" type="button">Stop</button>
+              </div>
+              <div id="quick-confirm-bar" class="confirm-bar hidden mt-8">
+                <span id="quick-confirm-text">Confirm desktop action?</span>
+                <div class="btn-row">
+                  <button id="quick-confirm-yes" class="btn btn-primary btn-sm" type="button">Confirm</button>
+                  <button id="quick-confirm-no" class="btn btn-glass btn-sm" type="button">Cancel</button>
+                </div>
+              </div>
+              <form id="quick-voice-form" class="inline-form mt-8">
+                <input id="quick-voice-input" aria-label="Quick command" type="text" placeholder="Ask anything or give a task (Open Calculator, Search YouTube, Room Temp)..." />
+                <button class="btn btn-primary btn-sm" type="submit">Send</button>
+              </form>
+            </div>
+          </div>
+        </article>
+
+        <!-- Clean Beginner Room Summary KPIs -->
+        <div class="grid-4 mt-16">
+          <article class="card glass gauge-card">
+            <div class="card-head">
+              <span class="kpi-label">Temperature</span>
+              <span class="kpi-sub" id="health-temp">Offline</span>
+            </div>
+            <div class="svg-gauge-wrap">
+              <svg viewBox="0 0 120 74" class="svg-gauge" aria-label="Temperature gauge">
+                <path class="gauge-track" d="M 14 64 A 46 46 0 0 1 106 64" />
+                <path id="gauge-temp-arc" class="gauge-fill temp" d="M 14 64 A 46 46 0 0 1 106 64" />
+              </svg>
+              <strong class="gauge-val" id="kpi-temp">-- °C</strong>
+            </div>
+            <span class="kpi-sub">Fan Auto: ≥30°C ON / ≤28°C OFF</span>
+          </article>
+
+          <article class="card glass gauge-card">
+            <div class="card-head">
+              <span class="kpi-label">Humidity</span>
+              <span class="kpi-sub" id="health-hum">Offline</span>
+            </div>
+            <div class="svg-gauge-wrap">
+              <svg viewBox="0 0 120 74" class="svg-gauge" aria-label="Humidity gauge">
+                <path class="gauge-track" d="M 14 64 A 46 46 0 0 1 106 64" />
+                <path id="gauge-hum-arc" class="gauge-fill hum" d="M 14 64 A 46 46 0 0 1 106 64" />
+              </svg>
+              <strong class="gauge-val" id="kpi-hum">-- %</strong>
+            </div>
+            <span class="kpi-sub">Relative Humidity</span>
+          </article>
+
+          <article class="card glass kpi">
+            <div class="card-head">
+              <span class="kpi-label">Air Sensor</span>
+              <span id="kpi-mq-diag" class="pill pill-info">OFFLINE</span>
+            </div>
+            <strong class="kpi-value" id="kpi-gas">-- %</strong>
+            <span class="kpi-sub" id="kpi-gas-raw">Uncalibrated relative signal</span>
+          </article>
+
+          <article class="card glass kpi">
+            <div class="card-head">
+              <span class="kpi-label">Room Motion</span>
+              <span id="kpi-pir-ready" class="pill pill-warn">OFFLINE</span>
+            </div>
+            <strong class="kpi-value" id="kpi-motion">UNAVAILABLE</strong>
+            <span class="kpi-sub" id="kpi-sound">Sensor disconnected</span>
+          </article>
+        </div>
+
+        <!-- Quick Lighting & Fan Cards -->
+        <div class="grid-2 mt-16">
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Room Light (Yellow LED)</h3>
+              <span id="light-mode-pill" class="pill pill-info">Automatic</span>
+            </div>
+            <div class="actuator-summary">
+              <div>
+                <p>Status: <strong id="status-light">OFF</strong></p>
+                <p class="muted" id="light-countdown-text">Auto motion lighting ready</p>
+              </div>
+              <div id="led-bulb-visual" class="led-icon led-yellow" aria-label="Yellow Room Light indicator">
+                <div class="led-dome"></div>
+                <div class="led-collar"></div>
+                <div class="led-pins"></div>
+              </div>
+            </div>
+            <div class="btn-row mt-12">
+              <button class="btn state-btn btn-sm" id="quick-light-on-btn" data-state-role="light-on" type="button">Turn ON</button>
+              <button class="btn state-btn btn-sm" id="quick-light-off-btn" data-state-role="light-off" type="button">Turn OFF</button>
+              <button class="btn state-btn btn-sm" id="quick-light-auto-btn" data-state-role="light-auto" type="button">Auto</button>
+            </div>
+          </article>
+
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Cooling Fan</h3>
+              <div class="btn-row">
+                <span id="fan-mode-pill" class="pill pill-info">Automatic</span>
+                <span id="relay-dry-badge" class="pill pill-warn">LOCKED</span>
+              </div>
+            </div>
+            <div class="fan-stage">
+              <div id="fan-visual" class="fan-svg-wrap" data-fan-component="overview" aria-label="Cooling Fan visualizer"></div>
+              <div class="fan-meta">
+                <p>Status: <strong id="status-fan">OFFLINE</strong></p>
+                <p>Mode: <strong id="status-fan-mode">Automatic</strong></p>
+                <p class="muted">Commanded state • No rotation feedback</p>
+                <div class="btn-row mt-8">
+                  <button class="btn state-btn btn-sm" id="quick-fan-off-btn" data-state-role="fan-display-on" aria-label="Turn ON cooling fan" type="button">Turn ON</button>
+                  <button class="btn state-btn btn-sm" id="quick-fan-on-btn" data-state-role="fan-display-off" aria-label="Turn OFF cooling fan" type="button">Turn OFF</button>
+                  <button class="btn state-btn btn-sm" id="quick-fan-auto-btn" data-state-role="fan-auto" type="button">Auto</button>
+                  <button class="btn btn-danger btn-sm" id="toggle-actuator-lock-btn" type="button">Unlock</button>
+                </div>
+                <p class="disable-reason-text" id="quick-fan-disable-reason"></p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card glass mt-16">
+          <div class="card-head">
+            <h3>Live Sensor Trend</h3>
+            <span class="muted">Last 60 samples</span>
+          </div>
+          <canvas id="live-chart" height="190" aria-label="Live sensor trend graph"></canvas>
+        </article>
+      </section>
+
+      <!-- 2. ROOM CONTROLS (All 5 Independent Control Cards Preserved) -->
+      <section id="sec-controls" class="panel">
+        <div class="grid-2">
+          <article class="card glass control-card" id="card-fan-control">
+            <div class="card-head mb-6">
+              <h3>Cooling Fan</h3>
+              <span id="ctrl-fan-mode-pill" class="pill pill-info">Automatic</span>
+            </div>
+            <div class="fan-stage">
+              <div id="ctrl-fan-visual" class="fan-svg-wrap" data-fan-component="controls" aria-label="Cooling Fan visualizer"></div>
+              <div class="fan-meta">
+                <p>Status: <strong class="big-state-inline fan-state-lg" id="ctrl-fan-state">OFF</strong></p>
+                <p>Mode: <strong id="ctrl-fan-mode">Automatic</strong></p>
+                <p class="muted">Commanded state • No rotation feedback</p>
+              </div>
+            </div>
+            <div class="btn-row mt-8">
+              <button type="button" class="btn state-btn" id="ctrl-fan-off-btn" data-device="fan" data-val="false" data-state-role="fan-display-on" aria-label="Turn ON cooling fan">Turn ON</button>
+              <button type="button" class="btn state-btn" id="ctrl-fan-on-btn" data-device="fan" data-val="true" data-state-role="fan-display-off" aria-label="Turn OFF cooling fan">Turn OFF</button>
+              <button type="button" class="btn state-btn" id="ctrl-fan-auto-btn" data-device="fan_auto" data-val="true" data-state-role="fan-auto">Auto</button>
+              <button class="btn btn-danger" id="ctrl-actuator-lock-btn" type="button">Confirm Wiring &amp; Unlock</button>
+            </div>
+            <p class="disable-reason-text" id="ctrl-fan-disable-reason"></p>
+          </article>
+          <article class="card glass control-card" id="card-light-control">
+            <div class="card-head mb-6">
+              <h3>Room Light (Yellow GPIO23)</h3>
+              <span id="ctrl-light-mode-pill" class="pill pill-info">Automatic</span>
+            </div>
+            <p class="muted">Unified with Yellow LED • Supports Manual ON/OFF &amp; PIR 30s Auto</p>
+            <div class="big-state" id="ctrl-light-state">OFF</div>
+            <div class="btn-row">
+              <button type="button" class="btn state-btn" id="ctrl-light-on-btn" data-device="light" data-val="true" data-state-role="light-on">Turn ON</button>
+              <button type="button" class="btn state-btn" id="ctrl-light-off-btn" data-device="light" data-val="false" data-state-role="light-off">Turn OFF</button>
+              <button type="button" class="btn state-btn" id="ctrl-light-auto-btn" data-device="light_auto" data-val="true" data-state-role="light-auto">Auto</button>
+            </div>
+            <p class="disable-reason-text" id="ctrl-light-disable-reason"></p>
+          </article>
+          <article class="card glass control-card" id="card-buzzer-control">
+            <div class="card-head mb-4">
+              <h3>Buzzer Control (GPIO5 / Speaker)</h3>
+              <span class="pill pill-info" id="ctrl-buzzer-mode-pill">Automatic</span>
+            </div>
+            <p class="muted" id="ctrl-buzzer-output">Output Device: <strong>ESP32 D5 (GPIO5)</strong> • Laptop Speaker (Simulation)</p>
+            <div class="buzzer-stage">
+              <div id="buzzer-speaker-visual" class="speaker-orb" aria-label="Buzzer visualizer">
+                <span class="sound-wave wave-1"></span>
+                <span class="sound-wave wave-2"></span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+              </div>
+              <div>
+                <p>Output: <strong class="big-state-inline" id="ctrl-buzzer-state">OFF</strong></p>
+                <p>Mode: <strong id="ctrl-buzzer-mode-label">Automatic</strong></p>
+                <p class="muted" id="buzzer-timeout-text">Output: ESP32 D5 (GPIO5)</p>
+              </div>
+            </div>
+            <p class="muted" id="ctrl-buzzer-reason">ESP32 D5 buzzer ready (15s max timeout)</p>
+            <div class="btn-row mt-8">
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-on-btn" data-buzzer-act="on" type="button">ON</button>
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-off-btn" data-buzzer-act="off" type="button">OFF</button>
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-beep1-btn" data-buzzer-act="beep1" type="button">Test Beep</button>
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-test-btn" data-buzzer-act="beep3" type="button">Three Beeps</button>
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-beep4-btn" data-buzzer-act="beep4" type="button">Four Beeps</button>
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-btn" data-buzzer-act="silence" type="button">Silence</button>
+              <button class="btn state-btn btn-sm" id="ctrl-buzzer-auto-btn" data-buzzer-act="auto" type="button">AUTO</button>
+            </div>
+          </article>
+          <article class="card glass control-card" id="card-oled-control">
+            <div class="card-head mb-4">
+              <h3>OLED Display (GPIO21/22)</h3>
+              <span class="pill pill-info" id="ctrl-oled-mode-pill">Automatic</span>
+            </div>
+            <p>Output: <strong id="ctrl-oled-state">ON</strong> • Mode: <strong id="ctrl-oled-mode-label">Automatic Rotation</strong></p>
+            <p class="muted" id="ctrl-oled-page-label">Page 1/5 — Temperature &amp; Humidity</p>
+            <div class="btn-row mt-8">
+              <button class="btn state-btn btn-sm" id="oled-on-btn" data-oled-act="on" type="button">Display ON</button>
+              <button class="btn state-btn btn-sm" id="oled-off-btn" data-oled-act="off" type="button">Display OFF</button>
+              <button class="btn state-btn btn-sm" id="oled-prev-btn" data-oled-act="prev" type="button">Previous Page</button>
+              <button class="btn state-btn btn-sm" id="oled-next-btn" data-oled-act="next" type="button">Next Page</button>
+              <button class="btn state-btn btn-sm" id="oled-auto-btn" data-oled-act="auto" type="button">Auto Rotation</button>
+            </div>
+            <div class="btn-row mt-8">
+              <button class="btn state-btn btn-sm" data-oled-page="0" type="button">1: Env</button>
+              <button class="btn state-btn btn-sm" data-oled-page="1" type="button">2: Air</button>
+              <button class="btn state-btn btn-sm" data-oled-page="2" type="button">3: Motion</button>
+              <button class="btn state-btn btn-sm" data-oled-page="3" type="button">4: Fan</button>
+              <button class="btn state-btn btn-sm" data-oled-page="4" type="button">5: JARVIS</button>
+            </div>
+            <p class="disable-reason-text" id="ctrl-oled-disable-reason"></p>
+          </article>
+          <article class="card glass control-card led-panel-wide" id="card-operating-mode">
+            <div class="card-head">
+              <div>
+                <h3>System Operating Mode</h3>
+                <p class="muted">Individual manual overrides stay active independently until AUTO is restored.</p>
+              </div>
+              <div class="btn-row">
+                <span class="big-state-inline mr-8" id="ctrl-auto-state">AUTOMATIC</span>
+                <button class="btn state-btn is-auto btn-sm" id="restore-all-auto-btn" type="button">RESTORE ALL AUTOMATION</button>
+              </div>
+            </div>
+            <div class="mini-telemetry-strip" id="operating-mode-breakdown">
+              <span>Fan: <strong id="op-fan-mode">AUTO</strong></span>
+              <span>Green: <strong id="op-green-mode">AUTO</strong></span>
+              <span>Yellow: <strong id="op-yellow-mode">AUTO</strong></span>
+              <span>Red: <strong id="op-red-mode">AUTO</strong></span>
+              <span>Alarm: <strong id="op-alarm-mode">AUTO</strong></span>
+              <span>OLED: <strong id="op-oled-mode">AUTO</strong></span>
+            </div>
+          </article>
+          <article class="card glass control-card led-panel-wide" id="card-led-indicators">
+            <div class="card-head">
+              <div>
+                <h3>Independent LED Controls (Tri-Color Room Indicators)</h3>
+                <span class="muted" id="ctrl-led-state">NORMAL • AUTO PRIORITY</span>
+                <div class="disable-reason-text" id="led-fw-warning"></div>
+              </div>
+              <div class="btn-row">
+                <span id="ctrl-led-pill" class="pill pill-ok">AUTO</span>
+                <button class="btn state-btn btn-sm" id="led-all-on-btn" data-led-ch="all" data-led-act="on" type="button">ALL ON</button>
+                <button class="btn state-btn btn-sm" id="led-all-off-btn" data-led-ch="all" data-led-act="off" type="button">ALL OFF</button>
+                <button class="btn state-btn is-auto btn-sm" id="led-all-auto-btn" data-led-ch="all" data-led-act="auto" type="button">RESTORE AUTO</button>
+                <button class="btn state-btn btn-sm" id="led-test-seq-btn" data-led-ch="all" data-led-act="sequence" type="button">TEST SEQUENCE</button>
+              </div>
+            </div>
+            <div class="led-cards-grid">
+              <div class="led-subcard" id="led-card-green">
+                <div class="card-head mb-0">
+                  <strong>Green LED (GPIO18)</strong>
+                  <span class="pill pill-info" id="led-green-mode-badge">Automatic</span>
+                </div>
+                <div class="led-visual-row">
+                  <div class="led-icon led-green" id="led-icon-green" aria-label="Green LED">
+                    <div class="led-dome"></div><div class="led-collar"></div><div class="led-pins"></div>
+                  </div>
+                  <div>
+                    <div>Output: <strong id="led-green-state">ON</strong> • Mode: <strong id="led-green-mode-text">Automatic</strong></div>
+                    <div class="muted" id="led-green-note">Healthy room status in AUTO</div>
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn state-btn btn-sm" id="ctrl-led-green-on-btn" data-led-ch="green" data-led-act="on" type="button">ON</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-green-off-btn" data-led-ch="green" data-led-act="off" type="button">OFF</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-green-auto-btn" data-led-ch="green" data-led-act="auto" type="button">AUTO</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-green-blink-btn" data-led-ch="green" data-led-act="blink" type="button">BLINK</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-green-test-btn" data-led-ch="green" data-led-act="test" type="button">TEST</button>
+                </div>
+                <p class="disable-reason-text" id="led-green-disable-reason"></p>
+              </div>
+
+              <div class="led-subcard" id="led-card-yellow">
+                <div class="card-head mb-0">
+                  <strong>Yellow LED (GPIO23)</strong>
+                  <span class="pill pill-info" id="led-yellow-mode-badge">Automatic</span>
+                </div>
+                <div class="led-visual-row">
+                  <div class="led-icon led-yellow" id="led-icon-yellow" aria-label="Yellow LED">
+                    <div class="led-dome"></div><div class="led-collar"></div><div class="led-pins"></div>
+                  </div>
+                  <div>
+                    <div>Output: <strong id="led-yellow-state">OFF</strong> • Mode: <strong id="led-yellow-mode-text">Automatic</strong></div>
+                    <div class="muted" id="led-yellow-note">Synced with Room Light (PIR 30s)</div>
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn state-btn btn-sm" id="ctrl-led-yellow-on-btn" data-led-ch="yellow" data-led-act="on" type="button">ON</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-yellow-off-btn" data-led-ch="yellow" data-led-act="off" type="button">OFF</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-yellow-auto-btn" data-led-ch="yellow" data-led-act="auto" type="button">AUTO</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-yellow-blink-btn" data-led-ch="yellow" data-led-act="blink" type="button">BLINK</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-yellow-test-btn" data-led-ch="yellow" data-led-act="test" type="button">TEST</button>
+                </div>
+                <p class="disable-reason-text" id="led-yellow-disable-reason"></p>
+              </div>
+
+              <div class="led-subcard" id="led-card-red">
+                <div class="card-head mb-0">
+                  <strong>Red LED (GPIO19)</strong>
+                  <span class="pill pill-info" id="led-red-mode-badge">Automatic</span>
+                </div>
+                <div class="led-visual-row">
+                  <div class="led-icon led-red" id="led-icon-red" aria-label="Red LED">
+                    <div class="led-dome"></div><div class="led-collar"></div><div class="led-pins"></div>
+                  </div>
+                  <div>
+                    <div>Output: <strong id="led-red-state">OFF</strong> • Mode: <strong id="led-red-mode-text">Automatic</strong></div>
+                    <div class="muted" id="led-red-note">OFF when healthy in AUTO</div>
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn state-btn btn-sm" id="ctrl-led-red-on-btn" data-led-ch="red" data-led-act="on" type="button">ON</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-red-off-btn" data-led-ch="red" data-led-act="off" type="button">OFF</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-red-auto-btn" data-led-ch="red" data-led-act="auto" type="button">AUTO</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-red-blink-btn" data-led-ch="red" data-led-act="blink" type="button">BLINK</button>
+                  <button class="btn state-btn btn-sm" id="ctrl-led-red-test-btn" data-led-ch="red" data-led-act="test" type="button">TEST</button>
+                </div>
+                <p class="disable-reason-text" id="led-red-disable-reason"></p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card glass mt-16" id="sim-tools-card">
+          <div class="card-head">
+            <h3>Simulation Sandbox Triggers</h3>
+            <span class="pill pill-warn">Simulation Mode Only</span>
+          </div>
+          <p class="muted">Test automation rules, hysteresis, and emergency safety alerts safely.</p>
+          <div class="btn-row mt-8">
+            <button type="button" class="btn btn-glass sim-trigger" data-ev="gas_spike">Simulate Gas Spike</button>
+            <button type="button" class="btn btn-glass sim-trigger" data-ev="clear_gas">Clear Gas Spike</button>
+            <button type="button" class="btn btn-glass sim-trigger" data-ev="motion">Simulate Motion (10s)</button>
+            <button type="button" class="btn btn-glass sim-trigger" data-ev="clap">Simulate Clap</button>
+            <button type="button" class="btn btn-glass sim-trigger" data-ev="fault_dht">Simulate DHT Sensor Fault</button>
+            <button type="button" class="btn btn-glass sim-trigger" data-ev="reset">Reset Simulation</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- 3. ENVIRONMENT (Individual Sensor Management: DHT22, MQ135, PIR, MQ2) -->
+      <section id="sec-environment" class="panel">
+        <div class="grid-2">
+          <article class="card glass" id="sensor-card-dht22">
+            <div class="card-head">
+              <h3>DHT22 (GPIO4)</h3>
+              <span class="pill pill-info" id="sensor-dht-diag-pill">LIVE</span>
+            </div>
+            <p>Temperature: <strong id="env-temp">-- °C</strong> • Humidity: <strong id="env-hum">-- %</strong></p>
+            <p class="muted">Status: <span id="env-dht-status">--</span> • Calibration: Factory Digital</p>
+            <div class="inline-config-row">
+              <label>Fan ON °C <input id="cfg-fan-on-c" type="number" step="0.5" min="15" max="50" value="30" /></label>
+              <label>Fan OFF °C <input id="cfg-fan-off-c" type="number" step="0.5" min="10" max="49" value="28" /></label>
+              <button class="btn btn-sm btn-primary" id="save-dht-thresh-btn" type="button">Save</button>
+            </div>
+            <div class="btn-row mt-8">
+              <button class="btn btn-sm btn-glass sensor-refresh-btn" data-sensor="dht22" type="button">Refresh Reading</button>
+              <button class="btn btn-sm btn-glass sensor-history-btn" type="button">View History</button>
+            </div>
+          </article>
+          <article class="card glass" id="sensor-card-mq135">
+            <div class="card-head">
+              <h3>MQ-135 (GPIO32)</h3>
+              <span class="pill pill-info" id="sensor-mq135-diag-pill">UNCALIBRATED</span>
+            </div>
+            <p>Relative Level: <strong id="env-gas-pct">-- %</strong></p>
+            <p>Raw ADC: <strong id="env-gas-raw">-- / 4095</strong> • Signal: <strong id="env-gas-mv">-- mV</strong></p>
+            <p class="muted">Diagnostics: <span id="env-gas-diag">--</span> • Uncalibrated relative baseline</p>
+            <div class="inline-config-row">
+              <label>Rel Alert % <input id="cfg-mq-rel-thresh" type="number" step="1" min="10" max="95" value="45" /></label>
+              <button class="btn btn-sm btn-primary" id="save-mq-thresh-btn" type="button">Save</button>
+            </div>
+            <div class="btn-row mt-8">
+              <button class="btn btn-sm btn-glass sensor-refresh-btn" data-sensor="mq135" type="button">Refresh Reading</button>
+              <button class="btn btn-sm btn-glass sensor-history-btn" type="button">View History</button>
+            </div>
+          </article>
+          <article class="card glass" id="sensor-card-pir">
+            <div class="card-head">
+              <h3>PIR Motion (GPIO27)</h3>
+              <span class="pill pill-info" id="sensor-pir-diag-pill">READY</span>
+            </div>
+            <p>Live Motion: <strong id="env-pir-live">--</strong> • Warmup: <span id="env-pir-warmup">--</span></p>
+            <div class="inline-config-row">
+              <label class="checkbox-inline"><input id="cfg-pir-auto-light" type="checkbox" checked /> Motion Lighting</label>
+              <label>Timeout (s) <input id="cfg-pir-timeout-s" type="number" min="5" max="3600" value="30" /></label>
+              <button class="btn btn-sm btn-primary" id="save-pir-cfg-btn" type="button">Save</button>
+            </div>
+            <div class="btn-row mt-8">
+              <button class="btn btn-sm btn-glass sensor-refresh-btn" data-sensor="pir" type="button">Refresh Reading</button>
+              <button class="btn btn-sm btn-glass sensor-history-btn" type="button">View History</button>
+            </div>
+          </article>
+          <article class="card glass" id="sensor-card-mq2">
+            <div class="card-head">
+              <h3>MQ-2 (GPIO35) &amp; Node</h3>
+              <span class="pill pill-info" id="sensor-mq2-diag-pill">UNCALIBRATED</span>
+            </div>
+            <p>Smoke / Gas (Uncal): <strong id="env-mq2">--</strong></p>
+            <p>Active Node: <strong id="env-node-label">NODE_01 (Room 1)</strong></p>
+            <p>PM2.5 / CO₂: <strong id="env-pm25">Not Installed</strong> (<span id="env-co2">Not Installed</span>)</p>
+            <div class="btn-row mt-8">
+              <button class="btn btn-sm btn-glass sensor-refresh-btn" data-sensor="mq2" type="button">Refresh Reading</button>
+              <button class="btn btn-sm btn-glass sensor-history-btn" type="button">View History</button>
+            </div>
+          </article>
+        </div>
+
+        <article class="card glass mt-16" id="multi-location-card">
+          <div class="card-head">
+            <h3>Multi-Location Monitoring Network</h3>
+            <div class="btn-row">
+              <select id="env-location-select" class="select-compact" aria-label="Select Monitoring Node"></select>
+              <button id="demo-sim-nodes-btn" class="btn btn-sm btn-glass" type="button">Demo 3 Simulated Nodes</button>
+            </div>
+          </div>
+          <p class="muted">Simulated demonstration nodes are tagged SIMULATED and isolated from physical hardware.</p>
+          <div id="multi-location-list" class="grid-3 mt-12"></div>
+        </article>
+      </section>
+
+      <!-- 4. JARVIS (Clean Simple Voice Console) -->
+      <section id="sec-voice" class="panel">
+        <div id="voice-studio-shell" class="grid-2">
+          <article class="card glass voice-studio-card">
+            <div class="card-head">
+              <h3>JARVIS</h3>
+              <div class="btn-row">
+                <span id="studio-single-status" class="pill pill-info">READY</span>
+                <button id="fullscreen-voice-btn" class="btn btn-sm btn-glass" type="button">Full Screen</button>
+              </div>
+            </div>
+
+            <div class="studio-orb-wrap">
+              <div id="voice-studio-orb" class="nova-orb nova-orb-studio ready" role="button" tabindex="0" aria-label="Tap JARVIS orb to speak">
+                <div class="orb-core"></div>
+                <div class="orb-ring"></div>
+                <div class="orb-ring-outer"></div>
+                <div class="orb-particles"></div>
+              </div>
+              <canvas id="voice-waveform" height="64" aria-label="Voice waveform"></canvas>
+              <p id="studio-task-progress" class="muted hidden"></p>
+              <div id="live-transcript-box" class="transcript-box">
+                <span class="muted">JARVIS Response:</span>
+                <strong id="live-transcript-text">Ready, Sir. Click Talk to JARVIS or ask anything below.</strong>
+              </div>
+
+              <div class="btn-row btn-row-center mt-8">
+                <button id="studio-talk-btn" class="btn state-btn is-auto btn-sm" type="button">Talk to JARVIS</button>
+                <button id="studio-voice-male" class="btn btn-glass btn-sm voice-choice-btn" data-voice-gender="male" aria-pressed="true" type="button">Male ✓</button>
+                <button id="studio-voice-female" class="btn btn-glass btn-sm voice-choice-btn" data-voice-gender="female" aria-pressed="false" type="button">Female</button>
+                <button id="studio-test-voice-btn" class="btn btn-glass btn-sm" type="button">Test Voice</button>
+                <button id="studio-enable-sound-btn" class="btn btn-danger btn-sm hidden" type="button">Enable Sound</button>
+                <button id="studio-stop-btn" class="btn btn-danger btn-sm" type="button">Stop</button>
+              </div>
+
+              <div id="laptop-confirm-bar" class="confirm-bar hidden">
+                <span id="laptop-confirm-text">Confirm desktop action?</span>
+                <div class="btn-row">
+                  <button id="laptop-confirm-yes" class="btn btn-primary btn-sm" type="button">Confirm</button>
+                  <button id="laptop-confirm-no" class="btn btn-glass btn-sm" type="button">Cancel</button>
+                </div>
+              </div>
+            </div>
+
+            <form id="voice-form" class="inline-form mt-12">
+              <input id="voice-input" aria-label="Voice or text command" type="text" placeholder="Type a question or command (e.g. Explain ESP32, Open YouTube and search Arduino)..." />
+              <button class="btn btn-primary" type="submit">Send</button>
+            </form>
+          </article>
+
+          <div class="voice-right-col">
+            <article class="card glass">
+              <div class="card-head">
+                <h3>Conversation History</h3>
+                <button id="clear-voice-history-btn" class="btn btn-sm btn-danger" type="button">Clear</button>
+              </div>
+              <div id="voice-history-list" class="scroll-list chat-list"></div>
+            </article>
+
+            <article class="card glass mt-16">
+              <div class="card-head">
+                <h3>Saved Preferences &amp; Memory</h3>
+                <button id="refresh-memory-btn" class="btn btn-sm btn-glass" type="button">Refresh</button>
+              </div>
+              <form id="memory-form" class="inline-form">
+                <input id="mem-key" aria-label="Preference name" type="text" placeholder="Key (e.g. preferred_video_platform)" required />
+                <input id="mem-val" aria-label="Preference value" type="text" placeholder="Value (e.g. youtube)" required />
+                <button class="btn btn-primary btn-sm" type="submit">Save</button>
+              </form>
+              <div id="memory-list" class="scroll-list scroll-list-compact mt-8"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. MORE (History, Automation Rules, Alerts, 8. Circuit Guide & Advanced Settings) -->
+      <section id="sec-more" class="panel">
+        <div class="more-subnav">
+          <button class="btn btn-glass btn-sm more-tab active" data-more="history" type="button">History &amp; CSV</button>
+          <button class="btn btn-glass btn-sm more-tab" data-more="rules" type="button">Automation Rules</button>
+          <button class="btn btn-glass btn-sm more-tab" data-more="alerts" type="button">Alerts &amp; Events</button>
+          <button class="btn btn-glass btn-sm more-tab" data-more="wiring" type="button">8. Circuit Guide</button>
+          <button class="btn btn-glass btn-sm more-tab" data-more="advanced" type="button">Advanced</button>
+        </div>
+
+        <!-- More -> History -->
+        <div id="more-history" class="more-pane active">
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Historical Sensor Charts &amp; SQLite Log</h3>
+              <div class="btn-row">
+                <a id="export-csv-btn" class="btn btn-sm btn-primary" href="/api/history/export.csv?limit=1000" download>Export CSV</a>
+                <button id="refresh-history-btn" class="btn btn-sm btn-glass" type="button">Refresh</button>
+              </div>
+            </div>
+            <canvas id="history-chart" height="190" aria-label="Historical chart"></canvas>
+            <div class="table-wrap mt-12">
+              <table aria-label="Sensor reading history">
+                <thead>
+                  <tr>
+                    <th scope="col">IST Time</th><th scope="col">Mode</th><th scope="col">Temp (°C)</th><th scope="col">Humidity (%)</th><th scope="col">MQ Raw (mV)</th><th scope="col">Motion</th><th scope="col">Light</th><th scope="col">Relay</th>
+                  </tr>
+                </thead>
+                <tbody id="history-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+
+        <!-- More -> Rules -->
+        <div id="more-rules" class="more-pane">
+          <article class="card glass">
+            <h3>Configurable Automation Rules</h3>
+            <form id="rules-form" class="rules-grid mt-12">
+              <label>Gas Ventilation Enabled <input type="checkbox" name="gas_ventilation_enabled" /></label>
+              <label>Gas Threshold (%) <input type="number" step="1" min="10" max="95" name="gas_threshold_pct" /></label>
+              <label>Gas Hysteresis (%) <input type="number" step="1" min="1" max="30" name="gas_hysteresis_pct" /></label>
+              <label>Temp Fan Enabled <input type="checkbox" name="temp_fan_enabled" /></label>
+              <label>Temp Threshold (°C) <input type="number" step="0.5" min="15" max="50" name="temp_threshold_c" /></label>
+              <label>Temp Hysteresis (°C) <input type="number" step="0.5" min="0.5" max="10" name="temp_hysteresis_c" /></label>
+              <label>Motion Light Enabled <input type="checkbox" name="motion_light_enabled" /></label>
+              <label>Light Timeout (s) <input type="number" step="5" min="5" max="3600" name="light_timeout_seconds" /></label>
+              <label>Clap Light Toggle <input type="checkbox" name="clap_light_enabled" /></label>
+              <label>Buzzer Alert Enabled <input type="checkbox" name="buzzer_alert_enabled" /></label>
+              <label>Schedule Active <input type="checkbox" name="schedule_enabled" /></label>
+              <label>Schedule Start <input type="time" name="schedule_start" /></label>
+              <label>Schedule End <input type="time" name="schedule_end" /></label>
+              <div class="full-span">
+                <button class="btn btn-primary" type="submit">Save Automation Rules</button>
+              </div>
+            </form>
+          </article>
+        </div>
+
+        <!-- More -> Alerts -->
+        <div id="more-alerts" class="more-pane">
+          <div class="grid-2">
+            <article class="card glass">
+              <div class="card-head">
+                <h3>Alerts &amp; Notifications</h3>
+                <button id="refresh-alerts-btn" class="btn btn-sm btn-glass" type="button">Refresh</button>
+              </div>
+              <div id="alerts-list" class="scroll-list"></div>
+            </article>
+            <article class="card glass">
+              <div class="card-head">
+                <h3>System Event History</h3>
+                <button id="refresh-events-btn" class="btn btn-sm btn-glass" type="button">Refresh</button>
+              </div>
+              <div id="events-list" class="scroll-list"></div>
+            </article>
+          </div>
+        </div>
+
+        <!-- More -> 8. Circuit Guide -->
+        <div id="more-wiring" class="more-pane">
+          <article class="card glass">
+            <div class="card-head">
+              <h3>8. Circuit Guide</h3>
+              <div class="btn-row">
+                <a class="btn btn-glass btn-sm" href="/assets/JARVIS_Circuit.png" download="JARVIS_Circuit.png">Download Full PNG</a>
+                <a class="btn btn-glass btn-sm" href="/assets/JARVIS_Circuit.pdf" download="JARVIS_Circuit.pdf">Download Circuit PDF</a>
+                <a class="btn btn-glass btn-sm" href="/assets/JARVIS_Circuit.pdf" target="_blank" rel="noopener">Open PDF</a>
+              </div>
+            </div>
+            <figure class="circuit-figure mt-8">
+              <img
+                id="circuit-diagram-img"
+                src="/assets/JARVIS_Circuit.png"
+                alt="JARVIS AI complete SmartRoom breadboard and relay wiring diagram."
+                loading="lazy"
+                tabindex="0"
+                role="button"
+                aria-label="Tap or press Enter to zoom the JARVIS Circuit wiring diagram"
+              />
+              <figcaption class="muted mt-8">Suggested breadboard layout. E16 to VIN confirmed. Follow the printed pin labels.</figcaption>
+            </figure>
+            <ul class="safety-list mt-16">
+              <li><strong>ESP32 DevKit V1 (CP210x COM4):</strong> DHT22 on GPIO4, PIR on GPIO27, LEDs (+220Ω resistors) on GPIO18/23/19, OLED (0x3C) SDA=GPIO21 / SCL=GPIO22, MQ-135 on GPIO32 via 10k+10k divider.</li>
+              <li><strong>Arduino UNO (CH340 COM3 — Fan Control):</strong> 5V relay IN on D7, VCC=5V, GND=GND.</li>
+              <li><strong>Safety:</strong> Never connect 230V AC mains or power an unverified 5V buzzer directly from an ESP32 GPIO without checking current/driver.</li>
+            </ul>
+          </article>
+        </div>
+
+        <!-- More -> Advanced (Technical Connectivity, AI Models, Voice Speed/Volume & Telegram) -->
+        <div id="more-advanced" class="more-pane">
+          <div class="grid-2">
+            <article class="card glass">
+              <div class="card-head">
+                <h3>Connectivity &amp; Hardware Bridges</h3>
+                <span id="overview-mode-tag" class="pill">HW</span>
+              </div>
+              <div class="device-link-list">
+                <div class="device-link-row">
+                  <div><strong>Internet Connection</strong><div class="muted" id="adv-net-detail">Checking...</div></div>
+                  <span id="adv-internet-badge" class="pill pill-info">--</span>
+                </div>
+                <div class="device-link-row">
+                  <div><strong>Local AI (Ollama)</strong><div class="muted" id="adv-ollama-detail">llama3.2:1b / qwen2.5:3b</div></div>
+                  <span id="ai-online-status-pill" class="pill pill-info">Checking...</span>
+                </div>
+                <div class="device-link-row">
+                  <div><strong>ESP32 DevKit V1</strong><div class="muted" id="esp32-port-meta">CP210x COM4 • Sensors &amp; OLED</div></div>
+                  <span id="overview-esp32-badge" class="pill pill-warn">OFFLINE</span>
+                </div>
+                <div class="device-link-row">
+                  <div><strong>Relay UNO (CH340 D7)</strong><div class="muted" id="uno-port-meta">COM6/COM3 • Active-LOW D7 • 10s Watchdog</div><div class="muted" id="adv-uno-detail">Feedback: Commanded Only (No D2)</div></div>
+                  <span id="overview-uno-badge" class="pill pill-warn">OFFLINE</span>
+                </div>
+                <div class="device-link-row">
+                  <div><strong>MQ-135 Power UNO</strong><div class="muted" id="ignored-ports-meta">CH340 (5V Power Only — Ignored)</div></div>
+                  <span class="pill pill-info">PASSIVE 5V</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="card glass">
+              <div class="card-head">
+                <h3>Advanced Voice &amp; AI Settings</h3>
+                <span id="voice-engine-meta" class="pill pill-info">Local Ready</span>
+              </div>
+              <div class="voice-prefs-grid mt-8">
+                <label>
+                  Language
+                  <select id="voice-lang" aria-label="Voice Language">
+                    <option value="auto">Auto Detect (EN / KN / HI)</option>
+                    <option value="en-IN">English (Prabhat/Neerja + Piper/SAPI5)</option>
+                    <option value="kn-IN">Kannada</option>
+                    <option value="hi-IN">Hindi</option>
+                  </select>
+                </label>
+                <label>
+                  AI Engine Mode
+                  <select id="voice-ai-mode" aria-label="AI Engine Mode">
+                    <option value="hybrid">Hybrid (Local Hardware + AI)</option>
+                    <option value="auto">Auto (Free Cloud -&gt; Local Ollama)</option>
+                    <option value="online">Online (Preferred + Fallback)</option>
+                    <option value="offline">Offline (Ollama Only)</option>
+                  </select>
+                </label>
+                <label>
+                  Voice Gender
+                  <select id="voice-gender" aria-label="Voice Gender">
+                    <option value="male">Male (Prabhat Online / Ryan &amp; David Offline)</option>
+                    <option value="female">Female (Neerja Online / Amy &amp; Zira Offline)</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Speech Speed (<span id="voice-speed-label">1.0x</span>)</span>
+                  <input id="voice-speed" type="range" min="70" max="150" value="100" />
+                </label>
+                <label>
+                  <span>Speech Volume (<span id="voice-volume-label">90%</span>)</span>
+                  <input id="voice-volume" type="range" min="0" max="100" value="90" />
+                </label>
+                <label>
+                  <span>Mic Sensitivity (<span id="mic-sens-label">1.0x</span>)</span>
+                  <input id="mic-sensitivity" type="range" min="20" max="300" value="100" />
+                </label>
+                <label class="checkbox-inline">
+                  <input id="online-tts-opt-in-toggle" type="checkbox" checked />
+                  <span>Online Neural Voices (Sends speech text to Edge TTS; falls back offline)</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="continuous-listen-toggle" type="checkbox" />
+                  <span>Continuous "Hey JARVIS" (10m Session)</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="privacy-mode-toggle" type="checkbox" />
+                  <span>Mic Privacy Mode (Hard Off)</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="private-chat-toggle" type="checkbox" />
+                  <span>Private Chat (No History Save)</span>
+                </label>
+              </div>
+              <p class="muted mt-8" id="voice-internet-note">Privacy Notice: Offline Piper &amp; Windows SAPI5 keep text 100% local; online Edge Neural voices transmit speech text to Microsoft servers.</p>
+            </article>
+          </div>
+
+          <article class="card glass mt-16">
+            <div class="card-head">
+              <h3>Telegram &amp; Emergency Telemetry</h3>
+              <span id="voice-emergency-pill" class="pill pill-ok">NORMAL</span>
+            </div>
+            <div class="mini-telemetry-strip">
+              <span>Last Report: <strong id="tg-last-report">Not sent</strong></span>
+              <span>Next 5m IST: <strong id="tg-next-report">--</strong></span>
+              <span>Queued: <strong id="tg-queued-count">0</strong></span>
+              <span>Room LED: <strong id="voice-led-state">OFFLINE</strong></span>
+            </div>
+            <p class="muted mt-8" id="tg-status-detail">Configure Telegram locally below (paste token securely on localhost) or via scripts/setup_telegram.py</p>
+            <div class="input-row mt-8">
+              <input id="tg-bot-token-input" aria-label="Telegram bot HTTP API token" type="password" placeholder="Paste NEW @BotFather token (hidden, localhost only)" autocomplete="off" spellcheck="false" />
+              <button id="tg-link-test-btn" class="btn btn-sm btn-primary" type="button">Link &amp; Test</button>
+            </div>
+            <div class="btn-row mt-8">
+              <button id="tg-send-now-btn" class="btn btn-sm btn-glass" type="button">Send Report Now</button>
+              <button id="ack-emergency-btn" class="btn btn-sm btn-danger hidden" type="button">Acknowledge Emergency</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Circuit Diagram Tap-to-Zoom Lightbox Modal -->
+      <div id="circuit-zoom-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Zoomed Circuit Connection Diagram">
+        <div class="zoom-modal-inner glass">
+          <div class="card-head">
+            <strong>JARVIS AI — Full Resolution Circuit Diagram</strong>
+            <div class="btn-row">
+              <a class="btn btn-glass btn-sm" href="/assets/JARVIS_Circuit.pdf" download="JARVIS_Circuit.pdf">Download PDF</a>
+              <button id="circuit-zoom-close" class="btn btn-danger btn-sm" type="button">Close (Esc)</button>
+            </div>
+          </div>
+          <div class="zoom-scroll">
+            <img src="/assets/JARVIS_Circuit.png" alt="Full-resolution JARVIS SmartRoom wiring diagram" />
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Local Auth Modal -->
+  <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="modal-card glass">
+      <h3 id="auth-title">Local Control Authentication</h3>
+      <p class="muted">Sign in to change devices, rules, or operating modes. Default credentials are in your local <code>.env</code> file.</p>
+      <form id="login-form" class="mt-12">
+        <label>Username <input id="login-user" type="text" placeholder="Username from .env" autocomplete="username" spellcheck="false" required /></label>
+        <label class="mt-8">Password <input id="login-pass" autocomplete="current-password" type="password" placeholder="SMARTROOM_ADMIN_PASSWORD" required /></label>
+        <p id="login-error" class="error-text hidden"></p>
+        <div class="btn-row mt-12">
+          <button class="btn btn-primary" type="submit">Sign In</button>
+          <button id="login-cancel" class="btn btn-glass" type="button">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
