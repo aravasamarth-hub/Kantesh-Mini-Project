@@ -38,14 +38,14 @@ def test_fan_display_only_inversion_preserves_backend_and_firmware():
         PROJECT_ROOT / "firmware" / "component_tests" / "14_uno_combined_controller" / "14_uno_combined_controller.ino"
     ).read_text(encoding="utf-8")
 
-    # UNO firmware polarity strictly preserved
-    assert "const bool RELAY_ACTIVE_LOW = false;" in ino
-    # One shared display mapper in frontend
+    # UNO firmware polarity fixed to ACTIVE_LOW matching physical relay module 1:1
+    assert "const bool RELAY_ACTIVE_LOW = true;" in ino
+    # One shared display mapper in frontend without polarity inversion
     assert "function getFanDisplayState(s)" in app_js
-    assert "const displayedOn = (unavailable || !hasRaw) ? false : !rawCmdOn;" in app_js
-    # Display-only swapped button labels preserving exact data-device / data-val handlers
-    assert 'id="ctrl-fan-off-btn" data-device="fan" data-val="false" data-state-role="fan-display-on" aria-label="Turn ON cooling fan">Turn ON</button>' in html
-    assert 'id="ctrl-fan-on-btn" data-device="fan" data-val="true" data-state-role="fan-display-off" aria-label="Turn OFF cooling fan">Turn OFF</button>' in html
+    assert "const displayedOn = (unavailable || !hasRaw) ? false : rawCmdOn;" in app_js
+    # Aligned button labels matching data-device / data-val handlers
+    assert 'id="ctrl-fan-on-btn" data-device="fan" data-val="true" data-state-role="fan-display-on" aria-label="Turn ON cooling fan">Turn ON</button>' in html
+    assert 'id="ctrl-fan-off-btn" data-device="fan" data-val="false" data-state-role="fan-display-off" aria-label="Turn OFF cooling fan">Turn OFF</button>' in html
 
 
 def test_esp32_phase30_firmware_has_independent_leds_and_no_gpio19_conflict():

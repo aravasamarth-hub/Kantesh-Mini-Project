@@ -269,21 +269,21 @@ def test_uno_active_high_firmware_and_voice_dashboard_fan_mapping(tmp_path: Path
     ino_path = PROJECT_ROOT / "firmware" / "component_tests" / "14_uno_combined_controller" / "14_uno_combined_controller.ino"
     ino_src = ino_path.read_text(encoding="utf-8")
 
-    # Verify active-HIGH polarity preserved (Phase 30 display-only rule) with safe pre-OUTPUT LOW startup & watchdog off
-    assert "const bool RELAY_ACTIVE_LOW = false;" in ino_src
+    # Verify active-LOW polarity with safe pre-OUTPUT HIGH startup & watchdog off
+    assert "const bool RELAY_ACTIVE_LOW = true;" in ino_src
     assert "RELAY_ACTIVE_LOW ? LOW  : HIGH" in ino_src
     assert "RELAY_ACTIVE_LOW ? HIGH : LOW" in ino_src
     assert ino_src.index("digitalWrite(PIN_RELAY_IN, RELAY_OFF_LEVEL);") < ino_src.index("pinMode(PIN_RELAY_IN, OUTPUT);")
     assert "setRelaySafe(false);" in ino_src
 
-    # Verify parser handles Polarity=ACTIVE_HIGH feedback lines cleanly
+    # Verify parser handles Polarity=ACTIVE_LOW feedback lines cleanly
     parsed_on = parse_uno_feedback_line(
-        "[ACK] CMD=FAN_ON | Feedback=COMMANDED_ONLY | Commanded=ON | Polarity=ACTIVE_HIGH | D7=HIGH | Contact=NO_D2_FEEDBACK | UptimeMs=101"
+        "[ACK] CMD=FAN_ON | Feedback=COMMANDED_ONLY | Commanded=ON | Polarity=ACTIVE_LOW | D7=LOW | Contact=NO_D2_FEEDBACK | UptimeMs=101"
     )
     assert parsed_on is not None
     assert parsed_on["Commanded"] == "ON"
-    assert parsed_on["Polarity"] == "ACTIVE_HIGH"
-    assert parsed_on["D7"] == "HIGH"
+    assert parsed_on["Polarity"] == "ACTIVE_LOW"
+    assert parsed_on["D7"] == "LOW"
 
     # Verify voice + dashboard + safety lock emit exact FAN_ON / FAN_OFF serial commands when unlocked
     writes: list[bytes] = []

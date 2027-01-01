@@ -226,10 +226,12 @@ class SerialBridge:
         self.brownout_count: int = 0
         self.last_reset_reason: str | None = None
         self._last_host_sync_ts: float = 0.0
+        self._last_sent_host_sync: tuple[bool, bool, bool, bool, str] | None = None
         self._host_emergency: bool = False
         self._host_jarvis_status: str = "STANDBY"
         self._fan_auto_on_since: float | None = None
-        self.min_fan_run_seconds: float = 60.0
+        self._last_emergency_ts: float | None = None
+        self.min_fan_run_seconds: float = 15.0
         self.actuator_locked: bool = not settings.allow_relay_activation
         self.fan_auto_mode: bool = True
         self.manual_fan_on: bool = False
@@ -662,11 +664,50 @@ class SerialBridge:
         self.relay_reason = "MANUAL_FAN_ON" if self.manual_fan_on else "MANUAL_FAN_OFF"
         self._last_uno_heartbeat = time.time()
 
-    def _drive_uno_relay_dry_test(self, now: float) -> None:
-        if (now - self._last_uno_heartbeat) < 2.0:
-            return
-        self._last_uno_heartbeat = now
+    def _compute_uno_auto_decision(self, now: float, temp_c: Any, dht_ok: bool, age: float | None) -> tuple[bool, str]:
+        red_mode = str(self.latest_esp32.get("red_led_mode") or "AUTO").upper()
+        esp_led_color = str(self.latest_esp32.get("led_color") or "").upper()
+        red_blinking = (esp_led_color == "RED" and red_mode == "AUTO") or red_mode == "BLINK"
+        mq_alert = bool(self.latest_esp32.get("mq_alert", False))
+        mq2_alert = bool(self.latest_esp32.get("mq2_alert", False))
+        emergency_now = self._host_emergency or red_blinking or mq2_alert or mq_alert
+        if self.settings.fan_emergency_only and emergency_now:
+            self._last_emergency_ts = now
+        if self.settings.fan_emergency_only:
+            prev_dur = (
+                (now - self._last_emergency_ts)
+                if (self.relay_commanded and self._last_emergency_ts is not None)
+                else None
+            )
+        else:
+            prev_dur = (
+                (now - self._fan_auto_on_since)
+                if (self.relay_commanded and self._fan_auto_on_since is not None)
+                else None
+            )
+        desired_on, reason = evaluate_relay_hysteresis(
+            temp_c=temp_c,
+            dht_ok=dht_ok,
+            telemetry_age_s=age if self.esp32_connected else None,
+            prev_commanded_on=self.relay_commanded,
+            high_thresh_c=30.0,
+            low_thresh_c=28.0,
+            mq_alert=mq_alert,
+            prev_on_duration_s=prev_dur,
+            min_on_seconds=self.min_fan_run_seconds,
+            emergency_active=self._host_emergency,
+            red_blinking=red_blinking,
+            mq2_alert=mq2_alert,
+            emergency_only=self.settings.fan_emergency_only,
+        )
+        if desired_on and self._fan_auto_on_since is None:
+            self._fan_auto_on_since = now
+        elif not desired_on:
+            self._fan_auto_on_since = None
+            self._last_emergency_ts = None
+        return desired_on, reason
 
+    def _drive_uno_relay_dry_test(self, now: float) -> None:
         ser = self._uno_ser
         if ser is None or not ser.is_open:
             self.relay_commanded = False
@@ -681,39 +722,20 @@ class SerialBridge:
         if self.actuator_locked:
             desired_on, reason = False, "ACTUATOR_SAFETY_LOCKED"
             self._fan_auto_on_since = None
+            self._last_emergency_ts = None
         elif not self.fan_auto_mode:
             desired_on = self.manual_fan_on
             reason = "MANUAL_FAN_ON" if desired_on else "MANUAL_FAN_OFF"
         else:
-            prev_dur = (
-                (now - self._fan_auto_on_since)
-                if (self.relay_commanded and self._fan_auto_on_since is not None)
-                else None
-            )
-            red_mode = str(self.latest_esp32.get("red_led_mode") or "AUTO").upper()
-            esp_led_color = str(self.latest_esp32.get("led_color") or "").upper()
-            red_blinking = (esp_led_color == "RED" and red_mode == "AUTO") or red_mode == "BLINK"
-            desired_on, reason = evaluate_relay_hysteresis(
-                temp_c=temp_c,
-                dht_ok=dht_ok,
-                telemetry_age_s=age if self.esp32_connected else None,
-                prev_commanded_on=self.relay_commanded,
-                high_thresh_c=30.0,
-                low_thresh_c=28.0,
-                mq_alert=bool(self.latest_esp32.get("mq_alert", False)),
-                prev_on_duration_s=prev_dur,
-                min_on_seconds=self.min_fan_run_seconds,
-                emergency_active=self._host_emergency,
-                red_blinking=red_blinking,
-                mq2_alert=bool(self.latest_esp32.get("mq2_alert", False)),
-                emergency_only=self.settings.fan_emergency_only,
-            )
-            if desired_on and self._fan_auto_on_since is None:
-                self._fan_auto_on_since = now
-            elif not desired_on:
-                self._fan_auto_on_since = None
+            desired_on, reason = self._compute_uno_auto_decision(now, temp_c, dht_ok, age)
+
         prev_on = self.relay_commanded
         self.relay_reason = reason
+        # Send immediately on state transitions (e.g., smoke emergency ON or purge complete OFF);
+        # otherwise throttle periodic UNO watchdog keepalive heartbeats to every 2 seconds.
+        if desired_on == prev_on and (now - self._last_uno_heartbeat) < 2.0:
+            return
+        self._last_uno_heartbeat = now
         cmd = "FAN_ON" if desired_on else "FAN_OFF"
 
         try:
@@ -782,12 +804,20 @@ class SerialBridge:
         self._host_jarvis_status = str(jarvis_status or "STANDBY").strip().upper()[:16] or "STANDBY"
 
     def _sync_host_to_esp32(self, now: float) -> None:
-        if (now - self._last_host_sync_ts) < 2.0:
+        sync_tuple = (
+            bool(self.relay_commanded),
+            bool(self.actuator_locked),
+            bool(self.uno_connected),
+            bool(self._host_emergency),
+            self._host_jarvis_status,
+        )
+        if sync_tuple == self._last_sent_host_sync and (now - self._last_host_sync_ts) < 2.0:
             return
         ser = self._esp_ser
         if ser is None or not ser.is_open:
             return
         self._last_host_sync_ts = now
+        self._last_sent_host_sync = sync_tuple
         line = (
             f"HOST_SYNC:{1 if self.relay_commanded else 0},"
             f"{1 if self.actuator_locked else 0},"

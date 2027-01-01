@@ -40,7 +40,7 @@ def test_uno_active_low_polarity_and_no_double_inversion():
         / "14_uno_combined_controller"
         / "14_uno_combined_controller.ino"
     ).read_text(encoding="utf-8")
-    assert "const bool RELAY_ACTIVE_LOW = false;" in ino
+    assert "const bool RELAY_ACTIVE_LOW = true;" in ino
     assert "const uint8_t RELAY_ON_LEVEL  = RELAY_ACTIVE_LOW ? LOW  : HIGH;" in ino
     assert "const uint8_t RELAY_OFF_LEVEL = RELAY_ACTIVE_LOW ? HIGH : LOW;" in ino
     assert "digitalWrite(PIN_RELAY_IN, RELAY_OFF_LEVEL);" in ino

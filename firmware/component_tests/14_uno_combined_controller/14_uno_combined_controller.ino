@@ -19,7 +19,7 @@
 #include <string.h>
 
 const uint8_t PIN_RELAY_IN = 7;          // D7: Relay control pin
-const bool RELAY_ACTIVE_LOW = false;     // ACTIVE_HIGH trigger (Phase 30 preserved): LOW = OFF, HIGH = ON
+const bool RELAY_ACTIVE_LOW = true;      // ACTIVE_LOW trigger verified: LOW = ON, HIGH = OFF
 const uint8_t RELAY_ON_LEVEL  = RELAY_ACTIVE_LOW ? LOW  : HIGH;
 const uint8_t RELAY_OFF_LEVEL = RELAY_ACTIVE_LOW ? HIGH : LOW;
 const bool USE_D2_FEEDBACK = false;      // Disabled for isolated 12V fan operation

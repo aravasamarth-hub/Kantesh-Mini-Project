@@ -355,15 +355,14 @@ function setFanVisualState({ spinning, offline, locked }) {
   }
 }
 
-// Single shared Phase 30 display-only Fan state mapper (keeps backend/UNO polarity & handlers untouched)
+// Single shared Fan display state mapper matching hardware RELAY_ACTIVE_LOW=true polarity 1:1
 function getFanDisplayState(s) {
   const isLocked = !s.is_simulated && s.actuator_locked !== false;
   const offline = !s.is_simulated && !s.uno_connected;
   const unavailable = offline || isLocked;
   const hasRaw = s.is_simulated ? (s.fan_on !== undefined && s.fan_on !== null) : (s.relay_commanded !== undefined && s.relay_commanded !== null);
   const rawCmdOn = s.is_simulated ? Boolean(s.fan_on) : Boolean(s.relay_commanded);
-  // Display-only inversion: controller OFF -> Displayed ON, controller ON -> Displayed OFF; OFFLINE/LOCKED/UNKNOWN unchanged.
-  const displayedOn = (unavailable || !hasRaw) ? false : !rawCmdOn;
+  const displayedOn = (unavailable || !hasRaw) ? false : rawCmdOn;
   const isAuto = s.fan_auto !== undefined ? Boolean(s.fan_auto) : Boolean(s.auto_mode);
   const statusLabel = offline ? "OFFLINE" : isLocked ? "LOCKED" : !hasRaw ? "UNKNOWN" : displayedOn ? "ON" : "OFF";
   return {
@@ -683,7 +682,7 @@ function renderState(s, forceUpdate = false) {
   if (advUnoDet) {
     advUnoDet.textContent = relayOffline
       ? (s.uno_error || "Relay UNO offline — check CH340 USB")
-      : `Controller Command: ${s.fan_controller_command || "FAN_OFF"} | Display Status: ${fanStatusText} | Polarity: ${s.uno_firmware_polarity || "ACTIVE_HIGH"} • ${s.relay_reason || "ACTIVE"}`;
+      : `Controller Command: ${s.fan_controller_command || "FAN_OFF"} | Display Status: ${fanStatusText} | Polarity: ${s.uno_firmware_polarity || "ACTIVE_LOW"} • ${s.relay_reason || "ACTIVE"}`;
   }
   const buzOutDev = s.buzzer_output_device || "Laptop Speaker";
   const buzTimeoutRem = Number(s.buzzer_timeout_rem_s || 0);

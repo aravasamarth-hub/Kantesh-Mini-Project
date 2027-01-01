@@ -51,7 +51,7 @@ class RoomController:
         self.settings = settings
         self.db = db
         self.automation = AutomationEngine(
-            min_fan_run_seconds=60.0,
+            min_fan_run_seconds=15.0,
             emergency_only=settings.fan_emergency_only,
             critical_temp_c=settings.critical_temp_c,
         )
@@ -299,9 +299,11 @@ class RoomController:
         em_snap: dict[str, Any],
         rules: dict[str, Any],
     ) -> bool:
-        if em_snap.get("emergency_active") or self.state.get("mq_alert"):
+        if em_snap.get("emergency_active") or self.state.get("mq_alert") or self.state.get("mq2_alert"):
             return True
         if self.mode == _MODE_HW and self.settings.hardware_transport == _TRANSPORT_SERIAL:
+            if not self.state.get("esp32_connected"):
+                return False
             return any(not info.get("ok", True) for info in validated["sensor_health"].values())
         return (
             self.automation.evaluate_led_mode(
@@ -314,20 +316,21 @@ class RoomController:
         )
 
     def _sync_step_buzzer(self, em_snap: dict[str, Any]) -> None:
-        if em_snap.get("emergency_active") and not em_snap.get("emergency_acknowledged"):
+        spike_active = bool(self.state.get("mq_alert") or self.state.get("mq2_alert"))
+        self._spike_beeped = spike_active
+        red_alarm = bool(
+            em_snap.get("emergency_active")
+            or spike_active
+            or (
+                bool(self.state.get("red_led_on"))
+                and str(self.state.get("red_led_mode") or "AUTO").upper() == "AUTO"
+            )
+        )
+        if red_alarm and not em_snap.get("emergency_acknowledged") and not self.laptop_buzzer.silenced:
             if not self.laptop_buzzer.active:
                 self.laptop_buzzer.start_continuous(source="emergency")
-        elif not em_snap.get("emergency_active") and self.laptop_buzzer.source == "emergency":
+        elif not red_alarm and self.laptop_buzzer.source in ("emergency", "spike"):
             self.laptop_buzzer.stop(silenced=False)
-
-        spike_active = bool(self.state.get("mq_alert"))
-        if spike_active and not self._spike_beeped and not em_snap.get("emergency_active"):
-            self._spike_beeped = True
-            if not self.laptop_buzzer.active and not self.laptop_buzzer.silenced:
-                self.laptop_buzzer.start_beep4(source="spike")
-                self._send_esp32_cmd_safe("D5_BEEP4")
-        elif not spike_active:
-            self._spike_beeped = False
 
     def _sync_step_led_and_buzzer(
         self,
@@ -655,6 +658,7 @@ class RoomController:
         self.state["mq_alert"] = bool(esp.get("mq_alert", False))
         self.state["mq2_mv"] = esp.get("mq2_mv")
         self.state["mq2_diag"] = esp.get("mq2_diag", _MODE_NOT_CONN)
+        self.state["mq2_alert"] = bool(esp.get("mq2_alert", False))
         if now_mono >= self._oled_cmd_lock_until:
             self.state["oled_on"] = bool(esp.get("oled_on", self.state.get("oled_on", True)))
             if "oled_auto" in esp:

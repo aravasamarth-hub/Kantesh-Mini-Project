@@ -201,11 +201,15 @@ struct FirmwareState {
 
   bool d5BeepActive = false;
   bool d5Continuous = false;
+  bool d5AutoAlarmActive = false;
+  bool d5AutoToneHigh = false;
   uint8_t d5BeepStep = 0;
   uint8_t d5MaxSteps = 6;
   uint32_t d5BeepStartMs = 0;
   uint32_t d5BeepStepMs = 0;
+  uint32_t d5AutoToggleMs = 0;
   bool buzzerD5AutoMode = true;
+  bool prevRedAlertActive = false;
 
   // Tri-Color LED State
   LedChannelState greenLedState{};
@@ -395,8 +399,42 @@ static void stopD5Buzzer() {
   auto& s = fw();
   s.d5BeepActive = false;
   s.d5Continuous = false;
+  s.d5AutoAlarmActive = false;
+  s.d5AutoToneHigh = false;
   s.d5BeepStep = 0;
   digitalWrite(BUZZER_D5_PIN, LOW);
+}
+
+static void updateD5AutoAlarm(uint32_t now, bool redAlertNow) {
+  auto& s = fw();
+  if (!redAlertNow && s.buzzerSilenced) {
+    s.buzzerSilenced = false;
+  }
+  if (s.d5BeepActive) {
+    s.d5AutoAlarmActive = false;
+    return;
+  }
+  if (!s.buzzerD5AutoMode || s.buzzerSilenced || !redAlertNow) {
+    if (s.d5AutoAlarmActive) {
+      s.d5AutoAlarmActive = false;
+      s.d5AutoToneHigh = false;
+      digitalWrite(BUZZER_D5_PIN, LOW);
+    }
+    return;
+  }
+  if (!s.d5AutoAlarmActive) {
+    s.d5AutoAlarmActive = true;
+    s.d5AutoToneHigh = true;
+    s.d5AutoToggleMs = now;
+    digitalWrite(BUZZER_D5_PIN, HIGH);
+    return;
+  }
+  const uint32_t phaseDur = s.d5AutoToneHigh ? D5_BEEP_ON_MS : D5_BEEP_OFF_MS;
+  if (now - s.d5AutoToggleMs >= phaseDur) {
+    s.d5AutoToggleMs = now;
+    s.d5AutoToneHigh = !s.d5AutoToneHigh;
+    digitalWrite(BUZZER_D5_PIN, s.d5AutoToneHigh ? HIGH : LOW);
+  }
 }
 
 static void updateD5Beep3NonBlocking(uint32_t now) {
@@ -694,9 +732,6 @@ static void evaluateMqAlert(MqChannelState& ch, uint32_t now) {
   if (!ch.relAlertActive && delta >= MQ_REL_DELTA_HIGH) {
     ch.relAlertActive = true;
     s.oledNeedsRedraw = true;
-    if (!s.buzzerSilenced) {
-      startD5BeepBurst(now, 4);
-    }
   } else if (ch.relAlertActive && delta <= MQ_REL_DELTA_LOW) {
     ch.relAlertActive = false;
     s.buzzerSilenced = false;
@@ -807,8 +842,10 @@ static void emitJsonTelemetry(uint32_t now, long warmupRemSec, long countdownRem
   doc["buzzer_verified"] = isGpio25Verified();
   doc["buzzer_timeout_rem_s"] = getBuzzerTimeoutRemSec(now);
 
-  doc["d5_on"] = (s.d5BeepActive || s.d5Continuous);
-  doc["d5_mode"] = s.d5Continuous ? MODE_ON : (s.d5BeepActive ? "BEEP" : (s.buzzerSilenced ? LABEL_SILENCED : MODE_OFF));
+  doc["d5_on"] = (s.d5BeepActive || s.d5Continuous || s.d5AutoAlarmActive);
+  doc["d5_mode"] = s.d5Continuous
+    ? MODE_ON
+    : (s.d5AutoAlarmActive ? "ALARM" : (s.d5BeepActive ? "BEEP" : (s.buzzerSilenced ? LABEL_SILENCED : MODE_OFF)));
   doc["d5_auto"] = s.buzzerD5AutoMode;
   doc["d5_silenced"] = s.buzzerSilenced;
   doc["d5_timeout_rem_s"] = (s.d5BeepActive || s.d5Continuous)
@@ -1579,6 +1616,8 @@ static void loopTick() {
 
   pollSerialCommands(now, warmupRemSec, countdownRemSec);
   updateTriLedAuto(now);
+  const bool redAlertNow = isRedAlertActive();
+  updateD5AutoAlarm(now, redAlertNow);
 
   if (s.oledEnabled && s.oledAutoCycle && (now - s.lastPageSwitchMs >= PAGE_SWITCH_MS)) {
     s.lastPageSwitchMs = now;
@@ -1589,7 +1628,11 @@ static void loopTick() {
     renderOledIfChanged(warmupRemSec, countdownRemSec);
   }
 
-  if (s.lastJsonMs == 0 || (now - s.lastJsonMs >= JSON_EMIT_MS)) {
+  const bool alertChanged = (redAlertNow != s.prevRedAlertActive);
+  if (alertChanged) {
+    s.prevRedAlertActive = redAlertNow;
+  }
+  if (alertChanged || s.lastJsonMs == 0 || (now - s.lastJsonMs >= JSON_EMIT_MS)) {
     s.lastJsonMs = now;
     emitJsonTelemetry(now, warmupRemSec, countdownRemSec);
   }

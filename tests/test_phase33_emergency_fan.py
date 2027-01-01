@@ -164,3 +164,85 @@ def test_simulation_automation_engine_emergency_only_fan() -> None:
         now_ts=20.0,
     )
     assert d_em["fan_on"] is True
+
+
+def test_exhaust_fan_15s_purge_and_immediate_transition_and_continuous_d5_alarm(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        SMARTROOM_MODE="hardware",
+        HARDWARE_TRANSPORT="serial",
+        SMARTROOM_AUTH_ENABLED=False,
+        ALLOW_RELAY_ACTIVATION=True,
+        RELAY_DRY_TEST_ONLY=False,
+        FAN_EMERGENCY_ONLY=True,
+        DATABASE_PATH=str(tmp_path / "p33_purge.db"),
+    )
+    db = Database(Path(settings.database_path))
+    ctrl = RoomController(settings, db)
+    bridge = ctrl.serial_bridge
+    assert bridge.min_fan_run_seconds == 15.0
+
+    writes: list[bytes] = []
+
+    class FakeUno:
+        is_open = True
+        in_waiting = 0
+
+        def write(self, data: bytes) -> None:
+            writes.append(data)
+
+        def flush(self) -> None:
+            return None
+
+    bridge._uno_ser = FakeUno()
+    bridge.uno_connected = True
+    bridge.esp32_connected = True
+    bridge.esp32_last_rx_ts = 1e12
+    bridge.latest_esp32 = {
+        "dht_ok": True,
+        "temp_c": 30.5,
+        "hum_pct": 40.0,
+        "mq_raw": 250,
+        "mq_alert": False,
+        "mq2_raw": 250,
+        "mq2_alert": False,
+        "led_color": "GREEN",
+        "red_led_mode": "AUTO",
+    }
+
+    # Establish heartbeat at t=100 -> FAN_OFF
+    bridge._drive_uno_relay_dry_test(100.0)
+    assert bridge.relay_commanded is False
+    assert writes[-1] == b"FAN_OFF\n"
+
+    # Smoke spike 0.2s later (before 2s heartbeat interval!) -> MUST switch FAN_ON immediately
+    bridge.latest_esp32["mq2_alert"] = True
+    bridge.latest_esp32["led_color"] = "RED"
+    bridge._drive_uno_relay_dry_test(100.2)
+    assert bridge.relay_commanded is True
+    assert writes[-1] == b"FAN_ON\n"
+
+    # Smoke continues for 40s, then clears at t=140 -> MUST hold ON for 15s purge (at t=150 still ON, at t=155.5 OFF)
+    bridge._drive_uno_relay_dry_test(140.0)
+    assert bridge.relay_commanded is True
+    bridge.latest_esp32["mq2_alert"] = False
+    bridge.latest_esp32["led_color"] = "GREEN"
+    bridge._drive_uno_relay_dry_test(150.0)
+    assert bridge.relay_commanded is True
+    assert bridge.relay_reason == "FAN_MIN_RUN_HOLD_5S"
+
+    bridge._drive_uno_relay_dry_test(155.5)
+    assert bridge.relay_commanded is False
+    assert bridge.relay_reason == "NORMAL_NO_EMERGENCY_OFF"
+    assert writes[-1] == b"FAN_OFF\n"
+
+    # Verify ESP32 firmware includes continuous non-blocking D5 auto-alarm tied to Red alert
+    ino = (
+        Path(__file__).resolve().parents[1]
+        / "firmware"
+        / "component_tests"
+        / "16_jarvis_v2_triled_mq2_oled"
+        / "16_jarvis_v2_triled_mq2_oled.ino"
+    ).read_text(encoding="utf-8")
+    assert "updateD5AutoAlarm(now, redAlertNow);" in ino
+    assert "d5AutoAlarmActive" in ino
