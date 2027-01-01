@@ -25,11 +25,13 @@ def test_parse_no_d2_feedback_line():
 
 def test_actuator_safety_lock_auto_hysteresis_dashboard_and_voice(tmp_path: Path):
     settings = Settings(
+        _env_file=None,
         SMARTROOM_MODE="hardware",
         HARDWARE_TRANSPORT="serial",
         SMARTROOM_AUTH_ENABLED=False,
         DATABASE_PATH=str(tmp_path / "phase10_final.db"),
         ALLOW_RELAY_ACTIVATION=False,
+        FAN_EMERGENCY_ONLY=False,
     )
     app = create_app(settings)
     ctrl = app.state.controller

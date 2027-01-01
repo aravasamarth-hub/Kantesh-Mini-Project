@@ -331,7 +331,7 @@ class NovaAssistant:
             return f"Automatic mode disabled; manual control is active, {s}."
 
         if intent == "fan_auto_enable":
-            return f"Automatic temperature fan control (30°C ON / 28°C OFF) enabled, {s}."
+            return f"Automatic emergency fan control (ON during emergencies or blinking red light) enabled, {s}."
 
         if intent == "fan_auto_disable":
             return f"Automatic fan control disabled; manual fan priority active, {s}."

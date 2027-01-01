@@ -7,17 +7,69 @@ from typing import Any
 class AutomationEngine:
     """Evaluates room sensor telemetry against user-configured rules."""
 
-    def __init__(self, min_fan_run_seconds: float = 0.0) -> None:
+    def __init__(
+        self,
+        min_fan_run_seconds: float = 0.0,
+        emergency_only: bool = False,
+        critical_temp_c: float = 38.0,
+    ) -> None:
         self._last_motion_ts: float | None = None
         self._last_clap_ts: float = 0.0
         self._gas_vent_active: bool = False
         self._temp_fan_active: bool = False
         self._buzzer_silenced: bool = False
         self._min_fan_run_seconds: float = max(0.0, float(min_fan_run_seconds))
+        self._emergency_only: bool = bool(emergency_only)
+        self._critical_temp_c: float = float(critical_temp_c)
         self._fan_on_since: float | None = None
 
     def set_buzzer_silenced(self, silenced: bool) -> None:
         self._buzzer_silenced = bool(silenced)
+
+    def _is_emergency_fan_signal(self, state: dict[str, Any], mq2_elevated: bool, temp_c: Any) -> bool:
+        red_mode = str(state.get("red_led_mode") or "AUTO").upper()
+        led_color = str(state.get("led_color") or "").upper()
+        red_blinking = (led_color == "RED" and red_mode == "AUTO") or red_mode == "BLINK"
+        crit_temp = temp_c is not None and float(temp_c) >= self._critical_temp_c
+        return bool(
+            self._gas_vent_active
+            or mq2_elevated
+            or state.get("emergency_active")
+            or red_blinking
+            or crit_temp
+        )
+
+    def _compute_desired_fan(self, state: dict[str, Any], rules: dict[str, Any], mq2_elevated: bool, now_ts: float) -> bool:
+        temp_c = state.get("temperature_c")
+        if self._emergency_only:
+            raw_fan = self._is_emergency_fan_signal(state, mq2_elevated, temp_c)
+        else:
+            temp_thresh = float(rules.get("temp_threshold_c", 30.0))
+            temp_hyst = float(rules.get("temp_hysteresis_c", 1.5))
+            if rules.get("temp_fan_enabled", True) and temp_c is not None:
+                if temp_c >= temp_thresh:
+                    self._temp_fan_active = True
+                elif temp_c <= (temp_thresh - temp_hyst):
+                    self._temp_fan_active = False
+            else:
+                self._temp_fan_active = False
+            raw_fan = bool(self._gas_vent_active or self._temp_fan_active)
+            if mq2_elevated:
+                self._fan_on_since = None
+                return False
+
+        if raw_fan:
+            if self._fan_on_since is None:
+                self._fan_on_since = now_ts
+            return True
+        if (
+            self._fan_on_since is not None
+            and self._min_fan_run_seconds > 0.0
+            and (now_ts - self._fan_on_since) < self._min_fan_run_seconds
+        ):
+            return True
+        self._fan_on_since = None
+        return False
 
     @staticmethod
     def _within_schedule(rules: dict[str, Any], now_dt: datetime) -> bool:
@@ -125,35 +177,7 @@ class AutomationEngine:
             if not mq2_elevated:
                 self._buzzer_silenced = False
 
-        # 3. Temperature-based fan control with hysteresis (never spark-toggle relay during MQ-2 leak suspicion)
-        temp_c = state.get("temperature_c")
-        temp_thresh = float(rules.get("temp_threshold_c", 30.0))
-        temp_hyst = float(rules.get("temp_hysteresis_c", 1.5))
-        if rules.get("temp_fan_enabled", True) and temp_c is not None:
-            if temp_c >= temp_thresh:
-                self._temp_fan_active = True
-            elif temp_c <= (temp_thresh - temp_hyst):
-                self._temp_fan_active = False
-        else:
-            self._temp_fan_active = False
-
-        raw_fan = bool(self._gas_vent_active or self._temp_fan_active)
-        if mq2_elevated:
-            desired_fan = False
-            self._fan_on_since = None
-        elif raw_fan:
-            if self._fan_on_since is None:
-                self._fan_on_since = now_ts
-            desired_fan = True
-        elif (
-            self._fan_on_since is not None
-            and self._min_fan_run_seconds > 0.0
-            and (now_ts - self._fan_on_since) < self._min_fan_run_seconds
-        ):
-            desired_fan = True
-        else:
-            desired_fan = False
-            self._fan_on_since = None
+        desired_fan = self._compute_desired_fan(state, rules, mq2_elevated, now_ts)
         desired_buzzer = bool(
             (self._gas_vent_active or mq2_elevated) and rules.get("buzzer_alert_enabled", True) and not self._buzzer_silenced
         )

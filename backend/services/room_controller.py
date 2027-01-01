@@ -50,7 +50,11 @@ class RoomController:
     def __init__(self, settings: Settings, db: Database, clock: Callable[[], float] | None = None) -> None:
         self.settings = settings
         self.db = db
-        self.automation = AutomationEngine(min_fan_run_seconds=60.0)
+        self.automation = AutomationEngine(
+            min_fan_run_seconds=60.0,
+            emergency_only=settings.fan_emergency_only,
+            critical_temp_c=settings.critical_temp_c,
+        )
         self.mode: Literal["simulation", "hardware"] = settings.smartroom_mode
         self.serial_bridge = SerialBridge(settings, db=db)
         self._clock: Callable[[], float] = clock or time.monotonic
@@ -762,7 +766,7 @@ class RoomController:
         if device == "fan_auto":
             self.serial_bridge.set_fan_auto_mode(bool(value))
             self.state["fan_auto"] = bool(value)
-            detail = f"Fan automatic 30C/28C hysteresis {'enabled' if value else 'disabled'}"
+            detail = f"Fan automatic emergency / red-blink control {'enabled' if value else 'disabled'}"
             self.db.log_device_action(actor, device, cmd_str, self.mode, True, detail)
             return self.get_public_state()
 

@@ -114,6 +114,22 @@ def identify_serial_ports(settings: Settings) -> DetectedPorts:
     )
 
 
+def _min_run_hold_reason(
+    prev_commanded_on: bool,
+    min_on_seconds: float,
+    prev_on_duration_s: float | None,
+) -> str | None:
+    if (
+        prev_commanded_on
+        and min_on_seconds > 0.0
+        and prev_on_duration_s is not None
+        and prev_on_duration_s < min_on_seconds
+    ):
+        rem = max(1, int(math.ceil(min_on_seconds - prev_on_duration_s)))
+        return f"FAN_MIN_RUN_HOLD_{rem}S"
+    return None
+
+
 def evaluate_relay_hysteresis(
     temp_c: float | None,
     dht_ok: bool,
@@ -125,17 +141,24 @@ def evaluate_relay_hysteresis(
     mq_alert: bool = False,
     prev_on_duration_s: float | None = None,
     min_on_seconds: float = 0.0,
+    emergency_active: bool = False,
+    red_blinking: bool = False,
+    mq2_alert: bool = False,
+    emergency_only: bool = False,
 ) -> tuple[bool, str]:
     """
     Pure hysteresis decision for relay control:
-      - Missing/invalid/stale temperature -> immediate SAFE OFF (unless fresh air spike)
-      - mq_alert (ESP32 small relative MQ-135 spike) -> immediate Fan ON for ventilation
-      - temp_c >= 30.0 -> ON
-      - temp_c <= 28.0 -> OFF (after optional min_on_seconds 60s anti-chatter runtime)
-      - 28.0 < temp_c < 30.0 -> maintain prev_commanded_on
+      - Missing/stale telemetry -> immediate SAFE OFF
+      - When emergency_only=True -> ON only on emergency / blinking Red LED / MQ-2 / MQ-135 alert
+      - When emergency_only=False -> legacy 30C ON / 28C OFF hysteresis
     """
     if telemetry_age_s is None or telemetry_age_s > max_stale_s:
         return False, "SAFE_OFF_STALE_TELEMETRY"
+    if emergency_only:
+        if emergency_active or red_blinking or mq2_alert or mq_alert:
+            return True, "EMERGENCY_FAN_ON"
+        hold_reason = _min_run_hold_reason(prev_commanded_on, min_on_seconds, prev_on_duration_s)
+        return (True, hold_reason) if hold_reason else (False, "NORMAL_NO_EMERGENCY_OFF")
     if mq_alert:
         return True, "AIR_SPIKE_FAN_ON"
     if not dht_ok or temp_c is None:
@@ -143,15 +166,8 @@ def evaluate_relay_hysteresis(
     if temp_c >= high_thresh_c:
         return True, "TEMP_HIGH_ON"
     if temp_c <= low_thresh_c:
-        if (
-            prev_commanded_on
-            and min_on_seconds > 0.0
-            and prev_on_duration_s is not None
-            and prev_on_duration_s < min_on_seconds
-        ):
-            rem = max(1, int(math.ceil(min_on_seconds - prev_on_duration_s)))
-            return True, f"FAN_MIN_RUN_HOLD_{rem}S"
-        return False, "TEMP_LOW_OFF"
+        hold_reason = _min_run_hold_reason(prev_commanded_on, min_on_seconds, prev_on_duration_s)
+        return (True, hold_reason) if hold_reason else (False, "TEMP_LOW_OFF")
     return prev_commanded_on, "HYSTERESIS_HOLD"
 
 
@@ -622,7 +638,9 @@ class SerialBridge:
 
     def set_fan_auto_mode(self, enabled: bool) -> None:
         self.fan_auto_mode = bool(enabled)
-        if not self.fan_auto_mode and self.actuator_locked:
+        if self.fan_auto_mode:
+            self._last_uno_heartbeat = 0.0
+        elif self.actuator_locked:
             self.manual_fan_on = False
 
     def set_manual_fan(self, on: bool) -> None:
@@ -672,6 +690,9 @@ class SerialBridge:
                 if (self.relay_commanded and self._fan_auto_on_since is not None)
                 else None
             )
+            red_mode = str(self.latest_esp32.get("red_led_mode") or "AUTO").upper()
+            esp_led_color = str(self.latest_esp32.get("led_color") or "").upper()
+            red_blinking = (esp_led_color == "RED" and red_mode == "AUTO") or red_mode == "BLINK"
             desired_on, reason = evaluate_relay_hysteresis(
                 temp_c=temp_c,
                 dht_ok=dht_ok,
@@ -682,6 +703,10 @@ class SerialBridge:
                 mq_alert=bool(self.latest_esp32.get("mq_alert", False)),
                 prev_on_duration_s=prev_dur,
                 min_on_seconds=self.min_fan_run_seconds,
+                emergency_active=self._host_emergency,
+                red_blinking=red_blinking,
+                mq2_alert=bool(self.latest_esp32.get("mq2_alert", False)),
+                emergency_only=self.settings.fan_emergency_only,
             )
             if desired_on and self._fan_auto_on_since is None:
                 self._fan_auto_on_since = now

@@ -1,7 +1,8 @@
 """Application configuration loaded safely from environment / .env."""
 
+import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +15,11 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    def __init__(self, **values: Any) -> None:
+        if "_env_file" not in values and os.environ.get("PYTEST_CURRENT_TEST"):
+            values["_env_file"] = None
+        super().__init__(**values)
 
     smartroom_mode: Literal["simulation", "hardware"] = Field(
         default="simulation", alias="SMARTROOM_MODE"
@@ -54,6 +60,7 @@ class Settings(BaseSettings):
     relay_dry_test_only: bool = Field(default=True, alias="RELAY_DRY_TEST_ONLY")
     allow_relay_activation: bool = Field(default=False, alias="ALLOW_RELAY_ACTIVATION")
     allow_buzzer_activation: bool = Field(default=False, alias="ALLOW_BUZZER_ACTIVATION")
+    fan_emergency_only: bool = Field(default=True, alias="FAN_EMERGENCY_ONLY")
 
     # Database
     database_path: str = Field(default="data/smartroom.db", alias="DATABASE_PATH")
